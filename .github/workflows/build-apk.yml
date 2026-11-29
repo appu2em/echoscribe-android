@@ -15,7 +15,7 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-      - run: npm ci
+      - run: npm install
       - run: npx cap add android
       - run: node scripts/patch-manifest.mjs
       - run: npx cap sync android
