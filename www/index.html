@@ -3,31 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>MachanTalk AI V2 — Two-Way Voice Interpreter</title>
+<title>MachanTalk AI</title>
 <link rel="stylesheet" href="css/style.css">
-<!-- jsPDF for professional PDF export -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
 <body>
-  <!-- Top App Header -->
   <header class="app-header">
     <div class="header-title">
-      <h1>MachanTalk <span class="badge-pro">AI V2</span></h1>
-      <p class="muted" id="header-subtitle">Two-Way Voice Interpreter (English & Tamil)</p>
+      <h1>MachanTalk <span class="badge-pro">AI</span></h1>
+      <p class="muted">Two-Way Voice Interpreter (Tamil, English, Malayalam, Japanese)</p>
     </div>
     <div class="header-actions">
       <button id="btn-theme" aria-label="Toggle Theme" title="Toggle Theme">🌓</button>
     </div>
   </header>
 
-  <!-- Error Banner -->
   <div id="err" role="alert" style="display:none;"></div>
   <div id="toast" role="status" style="display:none;"></div>
 
-  <!-- Main Views / Tabs Container -->
   <main class="app-main">
     
-    <!-- TAB 1: INTERPRETER VIEW (MACHANTALK V2 CORE) -->
+    <!-- TAB 1: INTERPRETER -->
     <section id="view-interpreter" class="view active" data-tab="interpreter">
       <div class="control-bar interpreter-langs">
         <div class="lang-select-group">
@@ -35,6 +31,8 @@
           <select id="source-lang" aria-label="Source Language">
             <option value="en-IN" selected>English (India)</option>
             <option value="ta-IN">தமிழ் (Tamil)</option>
+            <option value="ml-IN">മലയാളം (Malayalam)</option>
+            <option value="ja-JP">日本語 (Japanese)</option>
           </select>
         </div>
         <div class="lang-swap">⇄</div>
@@ -43,18 +41,18 @@
           <select id="target-lang" aria-label="Target Language">
             <option value="ta-IN" selected>தமிழ் (Tamil)</option>
             <option value="en-IN">English (India)</option>
+            <option value="ml-IN">മലയാളം (Malayalam)</option>
+            <option value="ja-JP">日本語 (Japanese)</option>
           </select>
         </div>
       </div>
 
-      <!-- Live Two-Way Conversation Transcript Box -->
       <div id="box" aria-live="polite">
         <div id="interpreter-transcript-container">
-          <div class="placeholder-text">Tap Start Speaking below. MachanTalk will recognize your speech, translate in real-time, and speak out loud in the target language!</div>
+          <div class="placeholder-text">Tap Start Speaking below. MachanTalk will recognize your speech, translate in real-time, and speak out loud!</div>
         </div>
       </div>
 
-      <!-- Interpreter Recording Controls -->
       <div class="record-controls-container">
         <div class="waveform-visualizer" id="waveform">
           <div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div>
@@ -62,7 +60,6 @@
         <button id="interpreter-rec" class="btn-record">Start Speaking</button>
       </div>
 
-      <!-- Quick Actions -->
       <div class="quick-action-bar">
         <button id="interpreter-copy" class="btn-secondary">📋 Copy</button>
         <button id="interpreter-save" class="btn-accent">💾 Save Session</button>
@@ -70,17 +67,14 @@
       </div>
     </section>
 
-    <!-- TAB 2: RECORD VIEW (ORIGINAL ECHOSCRIBE) -->
+    <!-- TAB 2: RECORDER -->
     <section id="view-record" class="view" data-tab="record">
       <div class="control-bar">
         <select id="lang" aria-label="Language">
-          <option value="ta-IN">தமிழ் (Tamil)</option>
           <option value="en-IN" selected>English (India)</option>
-          <option value="en-US">English (US)</option>
-          <option value="hi-IN">हिन्दी (Hindi)</option>
+          <option value="ta-IN">தமிழ் (Tamil)</option>
           <option value="ml-IN">മലയാളം (Malayalam)</option>
-          <option value="te-IN">తెలుగు (Telugu)</option>
-          <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
+          <option value="ja-JP">日本語 (Japanese)</option>
         </select>
         <div class="stats-pill">
           <span id="timer">00:00:00</span>
@@ -88,20 +82,14 @@
           <span id="word-count">0 words</span>
         </div>
       </div>
-
-      <!-- Live Transcript Box -->
       <div id="box" aria-live="polite">
         <div id="transcript-container">
-          <div class="placeholder-text">Tap Start below to begin high-precision live speech recognition...</div>
+          <div class="placeholder-text">Tap Start below to begin live speech recognition...</div>
         </div>
       </div>
-
-      <!-- Recording Controls -->
       <div class="record-controls-container">
         <button id="rec" class="btn-record">Start Recording</button>
       </div>
-
-      <!-- Quick Session Actions -->
       <div class="quick-action-bar">
         <button id="copy" class="btn-secondary">📋 Copy</button>
         <button id="share" class="btn-secondary">📤 Share</button>
@@ -110,7 +98,7 @@
       </div>
     </section>
 
-    <!-- TAB 3: SESSIONS VIEW -->
+    <!-- TAB 3: SESSIONS -->
     <section id="view-sessions" class="view" data-tab="sessions">
       <div class="sessions-header">
         <h2>Saved Sessions</h2>
@@ -123,20 +111,17 @@
       </div>
     </section>
 
-    <!-- TAB 4: SETTINGS VIEW -->
+    <!-- TAB 4: SETTINGS -->
     <section id="view-settings" class="view" data-tab="settings">
       <div class="settings-container">
         <h2>Settings & Configuration</h2>
-        
         <div class="setting-group">
-          <label for="settings-apikey">Gemini API Key (For High-Accuracy Translation)</label>
+          <label for="settings-apikey">Gemini API Key (Optional — Offline Mode Active by Default)</label>
           <div class="apikey-row">
             <input type="password" id="settings-apikey" placeholder="AIzaSy...">
             <button id="save-apikey" class="btn-secondary">Save</button>
           </div>
-          <small class="muted">Get a free key from <a href="https://aistudio.google.com/" target="_blank">Google AI Studio</a>.</small>
         </div>
-
         <div class="setting-group toggle-row">
           <div>
             <label>Auto Text-to-Speech (TTS)</label>
@@ -144,7 +129,6 @@
           </div>
           <input type="checkbox" id="setting-tts" checked>
         </div>
-
         <div class="setting-group danger-zone">
           <h3>Data Management</h3>
           <button id="btn-clear-all" class="btn-danger">Clear All Saved Sessions</button>
@@ -154,7 +138,6 @@
 
   </main>
 
-  <!-- Bottom Navigation Tab Bar -->
   <nav class="tab-bar" aria-label="Main Navigation">
     <button class="tab-item active" data-target="interpreter">
       <span class="tab-icon">🗣️</span>
@@ -174,7 +157,6 @@
     </button>
   </nav>
 
-  <!-- Application Logic Modules -->
   <script src="js/db.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/export.js"></script>
