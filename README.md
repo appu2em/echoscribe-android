@@ -1,14 +1,16 @@
-# Echoscribe (Android, no API key)
+# EchoScribe Android
 
-Uses the phone's built-in speech recognizer. Needs no account, key or server.
+The interpreter uses the existing Android speech recognizer for live partial transcripts, Google ML Kit for English and Tamil translation, and Android text-to-speech for playback. It requires no account, API key or subscription.
 
-## Get the APK without installing Android Studio
-1. Create a GitHub repo and upload everything in this folder (keep the `.github` folder).
-2. Repo → Actions → "Build Android APK" → Run workflow.
-3. When it finishes (~5 min), download the `echoscribe-debug-apk` artifact, unzip it, and install `app-debug.apk` on your phone (allow "Install unknown apps").
+The first Start downloads the translation model over an internet connection. The model works in both directions. Swap the language pair between recordings. The microphone pauses for translated playback and resumes afterward. Android recognition and voice availability depend on the phone's installed speech services and language data.
 
-## Or build locally (JDK 21 + Android SDK platform 35 + Node 20)
+The Build Android APK workflow runs the speech lifecycle tests and uploads app-debug.apk in the machantalk-v2-debug-apk artifact.
+
+## Local build (JDK 21, Android SDK and Node 20)
+
     npm ci
+    node --test tests/*.test.mjs
     npm run android:add
     npm run android:apk
-    # output: android/app/build/outputs/apk/debug/app-debug.apk
+
+The APK is at android/app/build/outputs/apk/debug/app-debug.apk.

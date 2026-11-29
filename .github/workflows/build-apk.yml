@@ -16,6 +16,7 @@ jobs:
         with:
           packages: platform-tools
       - run: npm install
+      - run: node --test tests/*.test.mjs
       - run: npx cap add android
       - run: node scripts/patch-manifest.mjs
       - run: npx cap sync android
@@ -24,3 +25,4 @@ jobs:
         with:
           name: machantalk-v2-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

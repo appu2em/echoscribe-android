@@ -2,21 +2,25 @@
 (function (window) {
   var SR = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SpeechRecognition;
   
-  var listening = false;
-  var busy = false;
-  var segments = []; // [{speaker, text, timestamp}]
+  var state = null;
+  var sequence = 0;
+  var segments = [];
   var currentPartial = '';
   var currentSpeaker = 'Speaker 1';
-  var lastSpeechTime = Date.now();
-  var timerInterval = null;
+  var lastSpeechTime = 0;
   var secondsElapsed = 0;
-  var failures = 0;
-  var listeners = {
-    onSegment: function () {},
-    onPartial: function () {},
-    onStateChange: function () {},
-    onTimer: function () {}
-  };
+  var listeners = {};
+  var queue = Promise.resolve();
+
+  function emit(name, value) {
+    if (listeners[name]) listeners[name](value);
+  }
+
+  function native(action) {
+    var result = queue.then(action);
+    queue = result.catch(function () {});
+    return result;
+  }
 
   function addSmartPunctuation(text) {
     if (!text) return '';
@@ -46,9 +50,15 @@
     if (!text) return;
     var cleaned = addSmartPunctuation(text);
     
+    currentPartial = '';
+    if (state.interpreter) {
+      emit("onPhrase", cleaned);
+      return;
+    }
+
     // Speaker Diarization heuristic: if silent for > 4 seconds, switch speaker
     var now = Date.now();
-    if (now - lastSpeechTime > 4000) {
+    if (lastSpeechTime && now - lastSpeechTime > 4000) {
       currentSpeaker = currentSpeaker === 'Speaker 1' ? 'Speaker 2' : 'Speaker 1';
     }
     lastSpeechTime = now;
@@ -59,7 +69,7 @@
       timestamp: now
     });
     currentPartial = '';
-    listeners.onSegment(segments);
+    emit("onSegment", segments);
   }
 
   async function ensurePermission() {
@@ -70,125 +80,130 @@
     return p.speechRecognition === 'granted';
   }
 
-  async function startSession() {
-    if (!listening || busy || !SR) return;
-    busy = true;
-    try {
-      var langSelect = document.getElementById('lang');
-      var lang = langSelect ? langSelect.value : 'en-IN';
-      await SR.start({ language: lang, maxResults: 1, partialResults: true, popup: false });
-      failures = 0;
-    } catch (e) {
-      failures += 1;
-      if (failures >= 3) {
-        listening = false;
-        listeners.onStateChange(false);
-      } else {
-        setTimeout(startSession, 500);
-      }
-    } finally {
-      busy = false;
+  function schedule(recording, delay) {
+    if (state !== recording || recording.paused) return;
+    clearTimeout(recording.restart);
+    recording.restart = setTimeout(function () {
+      native(async function () {
+        if (state !== recording || recording.paused) return;
+        var id = recording.session = ++sequence;
+        try {
+          await SR.start({ language: recording.language, maxResults: 1, partialResults: true,
+            popup: false, echoSessionId: id });
+          if (accepts({ echoSessionId: id })) {
+            recording.restart = setTimeout(function () { restart(recording); }, 45000);
+          }
+        } catch (error) {
+          if (accepts({ echoSessionId: id })) fail(recording, error.message);
+        }
+      });
+    }, delay);
+  }
+
+  function release(recording) {
+    recording.session = 0;
+    currentPartial = '';
+    clearTimeout(recording.restart);
+    emit('onPartial', '');
+    return native(function () { return SR.stop(); });
+  }
+
+  function restart(recording) {
+    release(recording).catch(function () {});
+    schedule(recording, 300);
+  }
+
+  function fail(recording, message) {
+    if (++recording.errors < 3) {
+      restart(recording);
+    } else {
+      Engine.stop().catch(function () {});
+      emit('onError', message || 'Android speech recognition failed.');
     }
+  }
+
+  function accepts(event) {
+    return state && !state.paused && state.session && state.session === event.echoSessionId;
   }
 
   var Engine = {
-    setListener: function (event, cb) {
-      if (listeners[event]) listeners[event] = cb;
-    },
-
-    getSegments: function () {
-      return segments;
-    },
-
-    getDuration: function () {
-      return secondsElapsed;
-    },
+    setListener: function (event, fn) { listeners[event] = fn; },
+    getSegments: function () { return segments; },
+    getDuration: function () { return secondsElapsed; },
+    isListening: function () { return !!state; },
 
     clear: function () {
       segments = [];
+      lastSpeechTime = 0;
+      currentSpeaker = 'Speaker 1';
       currentPartial = '';
       secondsElapsed = 0;
-      listeners.onSegment(segments);
-      listeners.onTimer(secondsElapsed);
+      emit('onSegment', segments);
+      emit('onTimer', secondsElapsed);
     },
 
-    start: async function () {
-      if (!SR) {
-        console.warn('SpeechRecognition plugin not available. Running browser mock mode.');
-        listening = true;
-        listeners.onStateChange(true);
-        startTimer();
-        return;
-      }
-
-      var av = await SR.available();
-      if (!av.available) {
-        throw new Error('Speech recognition is not available on this device.');
-      }
-      if (!(await ensurePermission())) {
-        throw new Error('Microphone permission denied.');
-      }
-
-      listening = true;
-      failures = 0;
-      listeners.onStateChange(true);
-      startTimer();
-      startSession();
-    },
-
-    stop: async function () {
-      listening = false;
-      if (currentPartial) {
-        commitPartial(currentPartial);
-      }
-      stopTimer();
-      listeners.onStateChange(false);
-      if (SR) {
-        try { await SR.stop(); } catch (e) {}
+    start: async function (language, interpreter = false) {
+      if (!SR) throw new Error('Speech recognition requires the Android app.');
+      if (state) return;
+      var recording = state = { language: language, interpreter: interpreter, session: 0, errors: 0, paused: false };
+      emit('onStateChange', true);
+      try {
+        if (!(await SR.available()).available) throw new Error('Android speech recognition is unavailable.');
+        if (state !== recording) return;
+        if (!(await ensurePermission())) throw new Error('Microphone permission denied.');
+        if (state !== recording) return;
+        if (!interpreter) recording.timer = setInterval(function () { emit('onTimer', ++secondsElapsed); }, 1000);
+        schedule(recording, 0);
+      } catch (error) {
+        if (state !== recording) return;
+        Engine.stop().catch(function () {});
+        throw error;
       }
     },
 
-    isListening: function () {
-      return listening;
+    pause: function () {
+      if (!state || state.paused) return Promise.resolve();
+      state.paused = true;
+      return release(state);
+    },
+
+    resume: function () {
+      if (!state || !state.paused) return;
+      state.paused = false;
+      schedule(state, 300);
+    },
+
+    stop: function () {
+      if (!state) return queue;
+      var recording = state;
+      clearInterval(recording.timer);
+      state = null;
+      emit('onStateChange', false);
+      return release(recording);
     }
   };
 
-  function startTimer() {
-    stopTimer();
-    timerInterval = setInterval(function () {
-      if (!listening) return;
-      secondsElapsed++;
-      listeners.onTimer(secondsElapsed);
-    }, 1000);
-  }
-
-  function stopTimer() {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = null;
-    }
-  }
-
-  // Setup native listeners if available
   if (SR) {
-    SR.addListener('partialResults', function (d) {
-      var t = d && d.matches && d.matches[0] ? d.matches[0] : '';
-      if (t) {
-        currentPartial = t;
-        lastSpeechTime = Date.now();
-        listeners.onPartial(currentPartial);
-      }
+    SR.addListener('partialResults', function (event) {
+      if (!accepts(event)) return;
+      currentPartial = (event.matches || [])[0] || '';
+      emit('onPartial', currentPartial);
     });
-
-    SR.addListener('listeningState', function (d) {
-      if (d && d.status === 'stopped') {
-        if (currentPartial) {
-          commitPartial(currentPartial);
-        }
-        if (listening) {
-          setTimeout(startSession, 300);
-        }
-      }
+    SR.addListener('echoFinal', function (event) {
+      if (!accepts(event)) return;
+      var recording = state;
+      recording.errors = 0;
+      recording.session = 0;
+      clearTimeout(recording.restart);
+      var text = (event.matches || [])[0];
+      if (text) commitPartial(text);
+      else emit('onPartial', '');
+      schedule(recording, 300);
+    });
+    SR.addListener('echoError', function (event) {
+      if (!accepts(event)) return;
+      if (/no match|no speech|speech timeout/i.test(event.message || '')) restart(state);
+      else fail(state, event.message);
     });
   }
 

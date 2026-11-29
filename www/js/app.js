@@ -1,13 +1,18 @@
 // MachanTalk AI V2 - Main Controller integrating Two-Way Interpreter
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var activeSessionId = null;
+  var activeTab = "interpreter";
 
   // Tabs routing
   var tabButtons = document.querySelectorAll('.tab-item');
   var views = document.querySelectorAll('.view');
 
   function switchTab(targetTab) {
+    if (targetTab !== activeTab) {
+      if (isInterpreterActive) stopInterpreter();
+      else if (EchoscribeSpeech.isListening()) EchoscribeSpeech.stop().catch(showError);
+      activeTab = targetTab;
+    }
     tabButtons.forEach(function (btn) {
       if (btn.getAttribute('data-target') === targetTab) {
         btn.classList.add('active');
@@ -52,9 +57,43 @@
   var targetLangSelect = $('target-lang');
   var interpreterSegments = [];
   var isInterpreterActive = false;
+  var interpreterGeneration = 0;
+  var interpreterPartial = '';
+  var status = $('interpreter-status');
+  var interpreter = window.MachanTalkInterpreter;
+
+  function showError(error) {
+    var display = $('err');
+    display.textContent = error.message || String(error);
+    display.style.display = 'block';
+  }
+
+  function setInterpreterActive(active) {
+    isInterpreterActive = active;
+    interpreterRecBtn.textContent = active ? 'Stop Recording' : 'Start Speaking';
+    interpreterRecBtn.classList.toggle('live', active);
+    sourceLangSelect.disabled = targetLangSelect.disabled = $('interpreter-swap').disabled = active;
+  }
+
+  function stopInterpreter() {
+    ++interpreterGeneration;
+    setInterpreterActive(false);
+    interpreterPartial = '';
+    renderInterpreterTranscript();
+    status.textContent = 'Recording stopped.';
+    EchoscribeSpeech.stop().catch(showError);
+    interpreter.stop().catch(function () {});
+  }
+
+  function withTimeout(work, milliseconds, message) {
+    var timer;
+    return Promise.race([work, new Promise(function (_, reject) {
+      timer = setTimeout(function () { reject(new Error(message)); }, milliseconds);
+    })]).finally(function () { clearTimeout(timer); });
+  }
 
   function renderInterpreterTranscript() {
-    if (interpreterSegments.length === 0) {
+    if (interpreterSegments.length === 0 && !interpreterPartial) {
       interpreterContainer.innerHTML = '<div class="placeholder-text">Tap Start Speaking below. MachanTalk will recognize speech, translate, and speak out loud!</div>';
       return;
     }
@@ -63,72 +102,86 @@
     interpreterSegments.forEach(function (seg) {
       html += '<div class="interpreter-card">' +
         '<div class="original-text"><span class="lang-tag">' + seg.sourceLang + '</span> ' + escapeHtml(seg.original) + '</div>' +
-        '<div class="translated-text"><span class="lang-tag lang-tag-target">' + seg.targetLang + '</span> ' + escapeHtml(seg.translation) + '</div>' +
+        (seg.translation
+          ? '<div class="translated-text"><span class="lang-tag lang-tag-target">' + seg.targetLang + '</span> ' + escapeHtml(seg.translation) + '</div>'
+          : '') +
       '</div>';
     });
+    if (interpreterPartial) html += '<div class="interpreter-card muted">' + escapeHtml(interpreterPartial) + '</div>';
     interpreterContainer.innerHTML = html;
     interpreterContainer.scrollTop = interpreterContainer.scrollHeight;
   }
 
+  function oppositeLanguage(language) { return language === 'en-IN' ? 'ta-IN' : 'en-IN'; }
+
+  sourceLangSelect.addEventListener('change', function () {
+    targetLangSelect.value = oppositeLanguage(sourceLangSelect.value);
+  });
+  targetLangSelect.addEventListener('change', function () {
+    sourceLangSelect.value = oppositeLanguage(targetLangSelect.value);
+  });
+  $('interpreter-swap').addEventListener('click', function () {
+    sourceLangSelect.value = targetLangSelect.value;
+    targetLangSelect.value = oppositeLanguage(sourceLangSelect.value);
+  });
+
   interpreterRecBtn.addEventListener('click', async function () {
     if (isInterpreterActive) {
-      isInterpreterActive = false;
-      interpreterRecBtn.textContent = 'Start Speaking';
-      interpreterRecBtn.classList.remove('live');
-      try { await EchoscribeSpeech.stop(); } catch (e) {}
+      stopInterpreter();
       return;
     }
+    $('err').style.display = 'none';
+    var generation = ++interpreterGeneration;
+    setInterpreterActive(true);
+    status.textContent = 'Preparing the English and Tamil translation model...';
+    try {
+      await withTimeout(interpreter.prepare(), 180000, 'Model preparation timed out. Try Start again.');
+      if (interpreterGeneration !== generation) return;
+      await EchoscribeSpeech.start(sourceLangSelect.value, true);
+      if (interpreterGeneration === generation) status.textContent = 'Listening...';
+    } catch (error) {
+      if (interpreterGeneration !== generation) return;
+      stopInterpreter();
+      status.textContent = error.message;
+    }
+  });
 
-    // Start interpreter
-    isInterpreterActive = true;
-    interpreterRecBtn.textContent = 'Listening... (Tap to Stop)';
-    interpreterRecBtn.classList.add('live');
-    EchoscribeSpeech.setListener('onSegment', async function (segs) {
-      if (!isInterpreterActive) return;
-      if (segs.length > 0) {
-        var latest = segs[segs.length - 1];
-        // Prevent duplicate segments
-        if (interpreterSegments.length > 0 && interpreterSegments[interpreterSegments.length - 1].original === latest.text) {
-          return;
-        }
-
-        // Prevent TTS audio loopback if speaking
-        if (window.MachanTalkInterpreter.isSpeaking()) return;
-
-        var src = sourceLangSelect.value;
-        var tgt = targetLangSelect.value;
-
+  EchoscribeSpeech.setListener('onPhrase', async function (text) {
+    if (!isInterpreterActive) return;
+    var generation = interpreterGeneration;
+    var phrase = {
+      sourceLang: sourceLangSelect.value,
+      targetLang: targetLangSelect.value,
+      original: text,
+      translation: ''
+    };
+    interpreterPartial = '';
+    interpreterSegments.push(phrase);
+    renderInterpreterTranscript();
+    status.textContent = 'Translating with Google ML Kit...';
+    try {
+      await EchoscribeSpeech.pause();
+      if (generation !== interpreterGeneration) return;
+      var translation = await withTimeout(interpreter.translate(text, phrase.sourceLang, phrase.targetLang),
+        15000, 'Translation timed out.');
+      if (generation !== interpreterGeneration || !interpreterSegments.includes(phrase)) return;
+      phrase.translation = translation;
+      renderInterpreterTranscript();
+      status.textContent = 'Translated by Google.';
+      if ($('setting-tts').checked) {
         try {
-          var translated = await window.MachanTalkInterpreter.translate(latest.text, src, tgt);
-          interpreterSegments.push({
-            sourceLang: src,
-            targetLang: tgt,
-            original: latest.text,
-            translation: translated,
-            timestamp: Date.now()
-          });
-          renderInterpreterTranscript();
-
-          // Speak translated text if enabled
-          var ttsEnabled = $('setting-tts') ? $('setting-tts').checked : true;
-          if (ttsEnabled) {
-            window.MachanTalkInterpreter.speak(translated, tgt);
+          await withTimeout(interpreter.speak(translation, phrase.targetLang), 45000, 'Voice playback timed out.');
+        } catch (error) {
+          if (generation === interpreterGeneration) {
+            interpreter.stop().catch(function () {});
+            status.textContent = error.message;
           }
-        } catch (e) {
-          console.error('Translation error:', e);
         }
       }
-    });
-
-    try {
-      // Temporarily set speech language to source language
-      $('lang').value = sourceLangSelect.value;
-      await EchoscribeSpeech.start();
-    } catch (e) {
-      isInterpreterActive = false;
-      interpreterRecBtn.textContent = 'Start Speaking';
-      interpreterRecBtn.classList.remove('live');
-      alert(e.message || String(e));
+    } catch (error) {
+      if (generation === interpreterGeneration) status.textContent = error.message;
+    } finally {
+      if (generation === interpreterGeneration) EchoscribeSpeech.resume();
     }
   });
 
@@ -138,7 +191,7 @@
   });
 
   $('interpreter-copy').addEventListener('click', function () {
-    var text = interpreterSegments.map(function (s) { return 'Orig: ' + s.original + '\nTrans: ' + s.translation; }).join('\n\n');
+    var text = interpreterSegments.map(function (s) { return s.original + (s.translation ? '\n' + s.translation : ''); }).join('\n\n');
     if (!text) return;
     navigator.clipboard.writeText(text);
     alert('Copied to clipboard');
@@ -149,7 +202,7 @@
     var session = {
       title: 'Interpreter: ' + sourceLangSelect.value + ' → ' + targetLangSelect.value,
       language: sourceLangSelect.value + ' to ' + targetLangSelect.value,
-      transcript: interpreterSegments.map(function (s) { return { speaker: s.sourceLang, text: s.original + ' ➔ ' + s.translation }; }),
+      transcript: interpreterSegments.map(function (s) { return { speaker: s.sourceLang, text: s.original + (s.translation ? ' ➔ ' + s.translation : '') }; }),
       duration: 60,
       word_count: interpreterSegments.length * 10
     };
@@ -176,10 +229,10 @@
     var totalWords = 0;
     segments.forEach(function (seg) {
       totalWords += seg.text.split(/\s+/).filter(Boolean).length;
-      html += '<div class="transcript-segment"><span class="speaker-chip speaker-chip-1">' + seg.speaker + '</span> <span class="seg-text">' + seg.text + '</span></div>';
+      html += '<div class="transcript-segment"><span class="speaker-chip speaker-chip-1">' + seg.speaker + '</span> <span class="seg-text">' + escapeHtml(seg.text) + '</span></div>';
     });
     if (partial) {
-      html += '<div class="transcript-segment partial"><span class="speaker-chip speaker-chip-1">Live...</span> <span class="seg-text muted-text">' + partial + '</span></div>';
+      html += '<div class="transcript-segment partial"><span class="speaker-chip speaker-chip-1">Live...</span> <span class="seg-text muted-text">' + escapeHtml(partial) + '</span></div>';
     }
     transcriptContainer.innerHTML = html;
     wordCountEl.textContent = totalWords + ' words';
@@ -190,7 +243,12 @@
     if (!isInterpreterActive) renderTranscript(segs, '');
   });
   EchoscribeSpeech.setListener('onPartial', function (partial) {
-    if (!isInterpreterActive) renderTranscript(EchoscribeSpeech.getSegments(), partial);
+    if (isInterpreterActive) {
+      interpreterPartial = partial;
+      renderInterpreterTranscript();
+    } else if (activeTab === 'record') {
+      renderTranscript(EchoscribeSpeech.getSegments(), partial);
+    }
   });
   EchoscribeSpeech.setListener('onTimer', function (secs) {
     if (!isInterpreterActive) {
@@ -201,20 +259,53 @@
     }
   });
 
-  recBtn.addEventListener('click', async function () {
-    try {
-      if (EchoscribeSpeech.isListening()) {
-        await EchoscribeSpeech.stop();
-        recBtn.textContent = 'Start Recording';
-        recBtn.classList.remove('live');
-      } else {
-        await EchoscribeSpeech.start();
-        recBtn.textContent = 'Stop Recording';
-        recBtn.classList.add('live');
-      }
-    } catch (e) {
-      alert(e.message || String(e));
+  EchoscribeSpeech.setListener('onStateChange', function (active) {
+    if (activeTab !== 'record') return;
+    recBtn.textContent = active ? 'Stop Recording' : 'Start Recording';
+    recBtn.classList.toggle('live', active);
+  });
+  EchoscribeSpeech.setListener('onError', function (message) {
+    if (isInterpreterActive) {
+      stopInterpreter();
+      status.textContent = message;
+    } else {
+      showError(message);
     }
+  });
+  recBtn.addEventListener('click', async function () {
+    $('err').style.display = 'none';
+    try {
+      if (EchoscribeSpeech.isListening()) await EchoscribeSpeech.stop();
+      else await EchoscribeSpeech.start($('lang').value);
+    } catch (error) { showError(error); }
+  });
+
+  function recorderSession() {
+    var transcript = EchoscribeSpeech.getSegments();
+    return {
+      title: transcript.length ? transcript[0].text.slice(0, 45) : 'Recording',
+      created_at: Date.now(),
+      language: $('lang').value,
+      transcript: transcript,
+      duration: EchoscribeSpeech.getDuration(),
+      word_count: transcript.reduce(function (count, segment) { return count + segment.text.split(/\s+/).length; }, 0)
+    };
+  }
+
+  $('clear').addEventListener('click', EchoscribeSpeech.clear);
+  $('copy').addEventListener('click', function () {
+    var session = recorderSession();
+    if (session.transcript.length) navigator.clipboard.writeText(EchoscribeExport.toPlainText(session)).catch(showError);
+  });
+  $('share').addEventListener('click', function () {
+    var session = recorderSession();
+    if (session.transcript.length) EchoscribeExport.shareOrDownload(session.title, EchoscribeExport.toPlainText(session)).catch(showError);
+  });
+  $('save-session').addEventListener('click', function () {
+    var session = recorderSession();
+    if (!session.transcript.length) return;
+    EchoscribeDB.save(session);
+    switchTab('sessions');
   });
 
   // --- SESSIONS & SETTINGS ---
@@ -240,11 +331,6 @@
   }
 
   $('session-search').addEventListener('input', function (e) { renderSessionsList(e.target.value); });
-  $('settings-apikey').value = EchoscribeAI.getKey();
-  $('save-apikey').addEventListener('click', function () {
-    EchoscribeAI.setKey($('settings-apikey').value);
-    alert('API Key saved');
-  });
   $('btn-clear-all').addEventListener('click', function () {
     if (confirm('Clear all?')) { EchoscribeDB.clearAll(); renderSessionsList(); }
   });
@@ -252,6 +338,11 @@
   function escapeHtml(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
+
+  window.addEventListener('pagehide', function () {
+    if (isInterpreterActive) stopInterpreter();
+    else EchoscribeSpeech.stop().catch(function () {});
+  });
 
   renderSessionsList();
 })();

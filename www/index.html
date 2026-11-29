@@ -11,7 +11,7 @@
   <header class="app-header">
     <div class="header-title">
       <h1>MachanTalk <span class="badge-pro">AI</span></h1>
-      <p class="muted">Two-Way Voice Interpreter (Tamil, English, Malayalam, Japanese)</p>
+      <p class="muted">English and Tamil Voice Interpreter</p>
     </div>
     <div class="header-actions">
       <button id="btn-theme" aria-label="Toggle Theme" title="Toggle Theme">🌓</button>
@@ -31,18 +31,14 @@
           <select id="source-lang" aria-label="Source Language">
             <option value="en-IN" selected>English (India)</option>
             <option value="ta-IN">தமிழ் (Tamil)</option>
-            <option value="ml-IN">മലയാളം (Malayalam)</option>
-            <option value="ja-JP">日本語 (Japanese)</option>
           </select>
         </div>
-        <div class="lang-swap">⇄</div>
+        <button id="interpreter-swap" type="button" class="btn-secondary" aria-label="Swap languages">⇄</button>
         <div class="lang-select-group">
           <label class="muted">Translate To:</label>
           <select id="target-lang" aria-label="Target Language">
             <option value="ta-IN" selected>தமிழ் (Tamil)</option>
             <option value="en-IN">English (India)</option>
-            <option value="ml-IN">മലയാളം (Malayalam)</option>
-            <option value="ja-JP">日本語 (Japanese)</option>
           </select>
         </div>
       </div>
@@ -60,6 +56,7 @@
         <button id="interpreter-rec" class="btn-record">Start Speaking</button>
       </div>
 
+      <p id="interpreter-status" role="status">The first translation model download requires internet.</p>
       <div class="quick-action-bar">
         <button id="interpreter-copy" class="btn-secondary">📋 Copy</button>
         <button id="interpreter-save" class="btn-accent">💾 Save Session</button>
@@ -115,13 +112,6 @@
     <section id="view-settings" class="view" data-tab="settings">
       <div class="settings-container">
         <h2>Settings & Configuration</h2>
-        <div class="setting-group">
-          <label for="settings-apikey">Gemini API Key (Optional — Offline Mode Active by Default)</label>
-          <div class="apikey-row">
-            <input type="password" id="settings-apikey" placeholder="AIzaSy...">
-            <button id="save-apikey" class="btn-secondary">Save</button>
-          </div>
-        </div>
         <div class="setting-group toggle-row">
           <div>
             <label>Auto Text-to-Speech (TTS)</label>
@@ -158,7 +148,6 @@
   </nav>
 
   <script src="js/db.js"></script>
-  <script src="js/ai.js"></script>
   <script src="js/export.js"></script>
   <script src="js/speech.js"></script>
   <script src="js/interpreter.js"></script>
