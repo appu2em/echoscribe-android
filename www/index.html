@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Echoscribe PRO</title>
+<title>MachanTalk AI V2 — Two-Way Voice Interpreter</title>
 <link rel="stylesheet" href="css/style.css">
 <!-- jsPDF for professional PDF export -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -12,8 +12,8 @@
   <!-- Top App Header -->
   <header class="app-header">
     <div class="header-title">
-      <h1>Echoscribe <span class="badge-pro">PRO</span></h1>
-      <p class="muted" id="header-subtitle">Professional Offline Speech-to-Text & AI</p>
+      <h1>MachanTalk <span class="badge-pro">AI V2</span></h1>
+      <p class="muted" id="header-subtitle">Two-Way Voice Interpreter (English & Tamil)</p>
     </div>
     <div class="header-actions">
       <button id="btn-theme" aria-label="Toggle Theme" title="Toggle Theme">🌓</button>
@@ -27,8 +27,51 @@
   <!-- Main Views / Tabs Container -->
   <main class="app-main">
     
-    <!-- TAB 1: RECORD VIEW -->
-    <section id="view-record" class="view active" data-tab="record">
+    <!-- TAB 1: INTERPRETER VIEW (MACHANTALK V2 CORE) -->
+    <section id="view-interpreter" class="view active" data-tab="interpreter">
+      <div class="control-bar interpreter-langs">
+        <div class="lang-select-group">
+          <label class="muted">You Speak:</label>
+          <select id="source-lang" aria-label="Source Language">
+            <option value="en-IN" selected>English (India)</option>
+            <option value="ta-IN">தமிழ் (Tamil)</option>
+          </select>
+        </div>
+        <div class="lang-swap">⇄</div>
+        <div class="lang-select-group">
+          <label class="muted">Translate To:</label>
+          <select id="target-lang" aria-label="Target Language">
+            <option value="ta-IN" selected>தமிழ் (Tamil)</option>
+            <option value="en-IN">English (India)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Live Two-Way Conversation Transcript Box -->
+      <div id="box" aria-live="polite">
+        <div id="interpreter-transcript-container">
+          <div class="placeholder-text">Tap Start Speaking below. MachanTalk will recognize your speech, translate in real-time, and speak out loud in the target language!</div>
+        </div>
+      </div>
+
+      <!-- Interpreter Recording Controls -->
+      <div class="record-controls-container">
+        <div class="waveform-visualizer" id="waveform">
+          <div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div>
+        </div>
+        <button id="interpreter-rec" class="btn-record">Start Speaking</button>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="quick-action-bar">
+        <button id="interpreter-copy" class="btn-secondary">📋 Copy</button>
+        <button id="interpreter-save" class="btn-accent">💾 Save Session</button>
+        <button id="interpreter-clear" class="btn-danger-subtle">🗑️ Clear</button>
+      </div>
+    </section>
+
+    <!-- TAB 2: RECORD VIEW (ORIGINAL ECHOSCRIBE) -->
+    <section id="view-record" class="view" data-tab="record">
       <div class="control-bar">
         <select id="lang" aria-label="Language">
           <option value="ta-IN">தமிழ் (Tamil)</option>
@@ -38,14 +81,6 @@
           <option value="ml-IN">മലയാളം (Malayalam)</option>
           <option value="te-IN">తెలుగు (Telugu)</option>
           <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
-          <option value="bn-IN">বাংলা (Bengali)</option>
-          <option value="mr-IN">मराठी (Marathi)</option>
-          <option value="ar-SA>">العربية (Arabic)</option>
-          <option value="fr-FR">Français (French)</option>
-          <option value="de-DE">Deutsch (German)</option>
-          <option value="es-ES">Español (Spanish)</option>
-          <option value="ja-JP">日本語 (Japanese)</option>
-          <option value="ko-KR">한국어 (Korean)</option>
         </select>
         <div class="stats-pill">
           <span id="timer">00:00:00</span>
@@ -57,15 +92,12 @@
       <!-- Live Transcript Box -->
       <div id="box" aria-live="polite">
         <div id="transcript-container">
-          <div class="placeholder-text">Tap Start below to begin high-precision live speech recognition with smart speaker detection & auto-punctuation...</div>
+          <div class="placeholder-text">Tap Start below to begin high-precision live speech recognition...</div>
         </div>
       </div>
 
       <!-- Recording Controls -->
       <div class="record-controls-container">
-        <div class="waveform-visualizer" id="waveform">
-          <div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div><div class="bar-wave"></div>
-        </div>
         <button id="rec" class="btn-record">Start Recording</button>
       </div>
 
@@ -78,7 +110,7 @@
       </div>
     </section>
 
-    <!-- TAB 2: SESSIONS VIEW -->
+    <!-- TAB 3: SESSIONS VIEW -->
     <section id="view-sessions" class="view" data-tab="sessions">
       <div class="sessions-header">
         <h2>Saved Sessions</h2>
@@ -87,51 +119,7 @@
         </div>
       </div>
       <div id="sessions-list" class="sessions-list">
-        <!-- Dynamically populated -->
-        <div class="empty-sessions">No saved sessions yet. Record something and tap Save!</div>
-      </div>
-    </section>
-
-    <!-- TAB 3: AI TOOLS VIEW -->
-    <section id="view-ai" class="view" data-tab="ai">
-      <div class="ai-container">
-        <h2>Gemini AI Assistant</h2>
-        <p class="muted">Analyze your active or selected session with AI.</p>
-        
-        <div class="ai-selector-card" id="active-session-banner">
-          <span id="ai-active-title">No session selected. Record or select one from Sessions.</span>
-        </div>
-
-        <div class="ai-actions-grid">
-          <button class="ai-card-btn" id="ai-btn-summary">
-            <span class="ai-icon">📊</span>
-            <span class="ai-label">Smart Summary</span>
-          </button>
-          <button class="ai-card-btn" id="ai-btn-action-items">
-            <span class="ai-icon">✅</span>
-            <span class="ai-label">Action Items</span>
-          </button>
-          <button class="ai-card-btn" id="ai-btn-topics">
-            <span class="ai-icon">🏷️</span>
-            <span class="ai-label">Key Topics</span>
-          </button>
-          <button class="ai-card-btn" id="ai-btn-translate">
-            <span class="ai-icon">🌐</span>
-            <span class="ai-label">Translate</span>
-          </button>
-        </div>
-
-        <div class="ai-qa-box">
-          <h3>💬 Ask about this transcript</h3>
-          <div class="qa-input-row">
-            <input type="text" id="qa-input" placeholder="e.g., What was the main decision?">
-            <button id="qa-submit" class="btn-primary">Ask</button>
-          </div>
-        </div>
-
-        <div class="ai-output-box" id="ai-output-area">
-          <div class="placeholder-text">AI analysis results will appear here...</div>
-        </div>
+        <div class="empty-sessions">No saved sessions yet.</div>
       </div>
     </section>
 
@@ -141,57 +129,25 @@
         <h2>Settings & Configuration</h2>
         
         <div class="setting-group">
-          <label for="settings-apikey">Gemini API Key (Free Tier)</label>
+          <label for="settings-apikey">Gemini API Key (For High-Accuracy Translation)</label>
           <div class="apikey-row">
             <input type="password" id="settings-apikey" placeholder="AIzaSy...">
             <button id="save-apikey" class="btn-secondary">Save</button>
           </div>
-          <small class="muted">Get a free key from <a href="https://aistudio.google.com/" target="_blank">Google AI Studio</a>. Required for AI Summary & Q&A.</small>
-        </div>
-
-        <div class="setting-group">
-          <label>Default Language</label>
-          <select id="settings-default-lang">
-            <option value="en-IN">English (India)</option>
-            <option value="ta-IN">தமிழ் (Tamil)</option>
-            <option value="hi-IN">हिन्दी (Hindi)</option>
-            <option value="en-US">English (US)</option>
-          </select>
+          <small class="muted">Get a free key from <a href="https://aistudio.google.com/" target="_blank">Google AI Studio</a>.</small>
         </div>
 
         <div class="setting-group toggle-row">
           <div>
-            <label>Auto-Save Sessions</label>
-            <p class="muted">Automatically save recordings when stopped</p>
+            <label>Auto Text-to-Speech (TTS)</label>
+            <p class="muted">Automatically speak translation aloud</p>
           </div>
-          <input type="checkbox" id="setting-autosave" checked>
-        </div>
-
-        <div class="setting-group toggle-row">
-          <div>
-            <label>Smart Speaker Diarization</label>
-            <p class="muted">Detect speaker changes based on pause duration</p>
-          </div>
-          <input type="checkbox" id="setting-diarization" checked>
-        </div>
-
-        <div class="setting-group">
-          <label>Export Format</label>
-          <select id="setting-export-format">
-            <option value="pdf">PDF Document (Professional)</option>
-            <option value="txt">Plain Text (.txt)</option>
-            <option value="srt">Subtitles (.srt)</option>
-          </select>
+          <input type="checkbox" id="setting-tts" checked>
         </div>
 
         <div class="setting-group danger-zone">
           <h3>Data Management</h3>
           <button id="btn-clear-all" class="btn-danger">Clear All Saved Sessions</button>
-        </div>
-
-        <div class="setting-group about-section">
-          <h3>About Echoscribe PRO</h3>
-          <p class="muted">Version 2.0.0 • Offline-first speech recognition powered by Capacitor & Gemini.</p>
         </div>
       </div>
     </section>
@@ -200,17 +156,17 @@
 
   <!-- Bottom Navigation Tab Bar -->
   <nav class="tab-bar" aria-label="Main Navigation">
-    <button class="tab-item active" data-target="record">
+    <button class="tab-item active" data-target="interpreter">
+      <span class="tab-icon">🗣️</span>
+      <span class="tab-label">Interpreter</span>
+    </button>
+    <button class="tab-item" data-target="record">
       <span class="tab-icon">🎙️</span>
-      <span class="tab-label">Record</span>
+      <span class="tab-label">Recorder</span>
     </button>
     <button class="tab-item" data-target="sessions">
       <span class="tab-icon">📁</span>
       <span class="tab-label">Sessions</span>
-    </button>
-    <button class="tab-item" data-target="ai">
-      <span class="tab-icon">🤖</span>
-      <span class="tab-label">AI Tools</span>
     </button>
     <button class="tab-item" data-target="settings">
       <span class="tab-icon">⚙️</span>
@@ -223,6 +179,7 @@
   <script src="js/ai.js"></script>
   <script src="js/export.js"></script>
   <script src="js/speech.js"></script>
+  <script src="js/interpreter.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/app.js"></script>
 </body>

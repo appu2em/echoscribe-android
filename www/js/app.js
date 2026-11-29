@@ -1,4 +1,4 @@
-// Echoscribe PRO - Main App Controller & Router
+// MachanTalk AI V2 - Main Controller integrating Two-Way Interpreter
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var activeSessionId = null;
@@ -45,32 +45,125 @@
     document.body.classList.add('dark-theme');
   }
 
-  // --- RECORD VIEW LOGIC ---
+  // --- INTERPRETER TAB LOGIC (MACHANTALK V2) ---
+  var interpreterRecBtn = $('interpreter-rec');
+  var interpreterContainer = $('interpreter-transcript-container');
+  var sourceLangSelect = $('source-lang');
+  var targetLangSelect = $('target-lang');
+  var interpreterSegments = [];
+  var isInterpreterActive = false;
+
+  function renderInterpreterTranscript() {
+    if (interpreterSegments.length === 0) {
+      interpreterContainer.innerHTML = '<div class="placeholder-text">Tap Start Speaking below. MachanTalk will recognize speech, translate, and speak out loud!</div>';
+      return;
+    }
+
+    var html = '';
+    interpreterSegments.forEach(function (seg) {
+      html += '<div class="interpreter-card">' +
+        '<div class="original-text"><span class="lang-tag">' + seg.sourceLang + '</span> ' + escapeHtml(seg.original) + '</div>' +
+        '<div class="translated-text"><span class="lang-tag lang-tag-target">' + seg.targetLang + '</span> ' + escapeHtml(seg.translation) + '</div>' +
+      '</div>';
+    });
+    interpreterContainer.innerHTML = html;
+    interpreterContainer.scrollTop = interpreterContainer.scrollHeight;
+  }
+
+  interpreterRecBtn.addEventListener('click', async function () {
+    if (isInterpreterActive) {
+      isInterpreterActive = false;
+      interpreterRecBtn.textContent = 'Start Speaking';
+      interpreterRecBtn.classList.remove('live');
+      try { await EchoscribeSpeech.stop(); } catch (e) {}
+      return;
+    }
+
+    // Start interpreter
+    isInterpreterActive = true;
+    interpreterRecBtn.textContent = 'Listening... (Tap to Stop)';
+    interpreterRecBtn.classList.add('live');
+    EchoscribeSpeech.setListener('onSegment', async function (segs) {
+      if (!isInterpreterActive) return;
+      if (segs.length > 0) {
+        var latest = segs[segs.length - 1];
+        // Prevent duplicate segments
+        if (interpreterSegments.length > 0 && interpreterSegments[interpreterSegments.length - 1].original === latest.text) {
+          return;
+        }
+
+        // Prevent TTS audio loopback if speaking
+        if (window.MachanTalkInterpreter.isSpeaking()) return;
+
+        var src = sourceLangSelect.value;
+        var tgt = targetLangSelect.value;
+
+        try {
+          var translated = await window.MachanTalkInterpreter.translate(latest.text, src, tgt);
+          interpreterSegments.push({
+            sourceLang: src,
+            targetLang: tgt,
+            original: latest.text,
+            translation: translated,
+            timestamp: Date.now()
+          });
+          renderInterpreterTranscript();
+
+          // Speak translated text if enabled
+          var ttsEnabled = $('setting-tts') ? $('setting-tts').checked : true;
+          if (ttsEnabled) {
+            window.MachanTalkInterpreter.speak(translated, tgt);
+          }
+        } catch (e) {
+          console.error('Translation error:', e);
+        }
+      }
+    });
+
+    try {
+      // Temporarily set speech language to source language
+      $('lang').value = sourceLangSelect.value;
+      await EchoscribeSpeech.start();
+    } catch (e) {
+      isInterpreterActive = false;
+      interpreterRecBtn.textContent = 'Start Speaking';
+      interpreterRecBtn.classList.remove('live');
+      alert(e.message || String(e));
+    }
+  });
+
+  $('interpreter-clear').addEventListener('click', function () {
+    interpreterSegments = [];
+    renderInterpreterTranscript();
+  });
+
+  $('interpreter-copy').addEventListener('click', function () {
+    var text = interpreterSegments.map(function (s) { return 'Orig: ' + s.original + '\nTrans: ' + s.translation; }).join('\n\n');
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    alert('Copied to clipboard');
+  });
+
+  $('interpreter-save').addEventListener('click', function () {
+    if (interpreterSegments.length === 0) return;
+    var session = {
+      title: 'Interpreter: ' + sourceLangSelect.value + ' → ' + targetLangSelect.value,
+      language: sourceLangSelect.value + ' to ' + targetLangSelect.value,
+      transcript: interpreterSegments.map(function (s) { return { speaker: s.sourceLang, text: s.original + ' ➔ ' + s.translation }; }),
+      duration: 60,
+      word_count: interpreterSegments.length * 10
+    };
+    EchoscribeDB.save(session);
+    alert('Session saved successfully!');
+    switchTab('sessions');
+  });
+
+
+  // --- ORIGINAL RECORDER TAB LOGIC ---
   var recBtn = $('rec');
   var transcriptContainer = $('transcript-container');
   var timerEl = $('timer');
   var wordCountEl = $('word-count');
-  var errEl = $('err');
-  var toastEl = $('toast');
-
-  function showError(msg) {
-    errEl.textContent = msg;
-    errEl.style.display = 'block';
-    setTimeout(function () { errEl.style.display = 'none'; }, 4000);
-  }
-
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.style.display = 'block';
-    setTimeout(function () { toastEl.style.display = 'none'; }, 2500);
-  }
-
-  function formatTimer(secs) {
-    var h = Math.floor(secs / 3600);
-    var m = Math.floor((secs % 3600) / 60);
-    var s = secs % 60;
-    return (h < 10 ? '0' + h : h) + ':' + (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
-  }
 
   function renderTranscript(segments, partial) {
     if (segments.length === 0 && !partial) {
@@ -81,44 +174,30 @@
 
     var html = '';
     var totalWords = 0;
-
     segments.forEach(function (seg) {
-      var words = seg.text.split(/\s+/).filter(Boolean).length;
-      totalWords += words;
-      var chipClass = seg.speaker === 'Speaker 1' ? 'speaker-chip-1' : 'speaker-chip-2';
-      html += '<div class="transcript-segment"><span class="speaker-chip ' + chipClass + '">' + seg.speaker + '</span> <span class="seg-text">' + seg.text + '</span></div>';
+      totalWords += seg.text.split(/\s+/).filter(Boolean).length;
+      html += '<div class="transcript-segment"><span class="speaker-chip speaker-chip-1">' + seg.speaker + '</span> <span class="seg-text">' + seg.text + '</span></div>';
     });
-
     if (partial) {
       html += '<div class="transcript-segment partial"><span class="speaker-chip speaker-chip-1">Live...</span> <span class="seg-text muted-text">' + partial + '</span></div>';
     }
-
     transcriptContainer.innerHTML = html;
     wordCountEl.textContent = totalWords + ' words';
     transcriptContainer.scrollTop = transcriptContainer.scrollHeight;
   }
 
   EchoscribeSpeech.setListener('onSegment', function (segs) {
-    renderTranscript(segs, '');
+    if (!isInterpreterActive) renderTranscript(segs, '');
   });
-
   EchoscribeSpeech.setListener('onPartial', function (partial) {
-    renderTranscript(EchoscribeSpeech.getSegments(), partial);
+    if (!isInterpreterActive) renderTranscript(EchoscribeSpeech.getSegments(), partial);
   });
-
   EchoscribeSpeech.setListener('onTimer', function (secs) {
-    timerEl.textContent = formatTimer(secs);
-  });
-
-  EchoscribeSpeech.setListener('onStateChange', function (isListening) {
-    if (isListening) {
-      recBtn.textContent = 'Stop Recording';
-      recBtn.classList.add('live');
-      $('waveform').classList.add('active');
-    } else {
-      recBtn.textContent = 'Start Recording';
-      recBtn.classList.remove('live');
-      $('waveform').classList.remove('active');
+    if (!isInterpreterActive) {
+      var h = Math.floor(secs / 3600);
+      var m = Math.floor((secs % 3600) / 60);
+      var s = secs % 60;
+      timerEl.textContent = (h < 10 ? '0' + h : h) + ':' + (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
     }
   });
 
@@ -126,268 +205,53 @@
     try {
       if (EchoscribeSpeech.isListening()) {
         await EchoscribeSpeech.stop();
-        if (EchoscribeSettings.getVal('autosave')) {
-          saveCurrentSession();
-        }
+        recBtn.textContent = 'Start Recording';
+        recBtn.classList.remove('live');
       } else {
         await EchoscribeSpeech.start();
+        recBtn.textContent = 'Stop Recording';
+        recBtn.classList.add('live');
       }
     } catch (e) {
-      showError(e.message || String(e));
+      alert(e.message || String(e));
     }
   });
 
-  $('clear').addEventListener('click', function () {
-    if (EchoscribeSpeech.isListening()) return;
-    EchoscribeSpeech.clear();
-    renderTranscript([], '');
-    activeSessionId = null;
-    showToast('Cleared');
-  });
-
-  $('copy').addEventListener('click', function () {
-    var segs = EchoscribeSpeech.getSegments();
-    var text = segs.map(function (s) { return '[' + s.speaker + '] ' + s.text; }).join('\n');
-    if (!text) {
-      showError('Nothing to copy');
-      return;
-    }
-    navigator.clipboard.writeText(text);
-    showToast('Copied to clipboard');
-  });
-
-  $('share').addEventListener('click', function () {
-    var segs = EchoscribeSpeech.getSegments();
-    var text = segs.map(function (s) { return '[' + s.speaker + '] ' + s.text; }).join('\n');
-    if (!text) {
-      showError('Nothing to share');
-      return;
-    }
-    EchoscribeExport.shareOrDownload('Transcript', text, 'txt');
-  });
-
-  function saveCurrentSession() {
-    var segs = EchoscribeSpeech.getSegments();
-    if (segs.length === 0) return;
-    var session = {
-      id: activeSessionId,
-      language: $('lang').value,
-      transcript: segs,
-      duration: EchoscribeSpeech.getDuration(),
-      word_count: segs.reduce(function (acc, s) { return acc + s.text.split(/\s+/).filter(Boolean).length; }, 0)
-    };
-    var saved = EchoscribeDB.save(session);
-    activeSessionId = saved.id;
-    showToast('Session saved!');
-  }
-
-  $('save-session').addEventListener('click', function () {
-    saveCurrentSession();
-    switchTab('sessions');
-  });
-
-  // --- SESSIONS VIEW LOGIC ---
+  // --- SESSIONS & SETTINGS ---
   function renderSessionsList(filter) {
     var listEl = $('sessions-list');
     var sessions = EchoscribeDB.getAll();
-    if (filter) {
-      filter = filter.toLowerCase();
-      sessions = sessions.filter(function (s) {
-        return s.title.toLowerCase().indexOf(filter) >= 0;
-      });
-    }
-
     if (sessions.length === 0) {
-      listEl.innerHTML = '<div class="empty-sessions">No saved sessions found.</div>';
+      listEl.innerHTML = '<div class="empty-sessions">No saved sessions yet.</div>';
       return;
     }
-
     var html = '';
     sessions.forEach(function (s) {
-      var dateStr = new Date(s.created_at).toLocaleString();
-      var durationMins = Math.floor((s.duration || 0) / 60);
-      html += '<div class="session-card" data-id="' + s.id + '">' +
-        '<div class="session-info">' +
-          '<h3>' + escapeHtml(s.title) + '</h3>' +
-          '<p class="muted">' + dateStr + ' • ' + (durationMins > 0 ? durationMins + 'm' : '<1m') + ' • ' + (s.word_count || 0) + ' words</p>' +
-        '</div>' +
-        '<div class="session-actions">' +
-          '<button class="btn-icon btn-load-session" data-id="' + s.id + '" title="Open in AI & Viewer">👁️</button>' +
-          '<button class="btn-icon btn-export-session" data-id="' + s.id + '" title="Export PDF">📥</button>' +
-          '<button class="btn-icon btn-delete-session" data-id="' + s.id + '" title="Delete">🗑️</button>' +
-        '</div>' +
-      '</div>';
+      html += '<div class="session-card"><div><h3>' + escapeHtml(s.title) + '</h3><p class="muted">' + new Date(s.created_at).toLocaleString() + '</p></div>' +
+        '<button class="btn-icon btn-delete-session" data-id="' + s.id + '">🗑️</button></div>';
     });
     listEl.innerHTML = html;
-
-    // Bind card buttons
-    listEl.querySelectorAll('.btn-load-session').forEach(function (btn) {
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var id = btn.getAttribute('data-id');
-        loadSessionIntoAI(id);
-      });
-    });
-
-    listEl.querySelectorAll('.btn-export-session').forEach(function (btn) {
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var id = btn.getAttribute('data-id');
-        exportSessionPDF(id);
-      });
-    });
-
     listEl.querySelectorAll('.btn-delete-session').forEach(function (btn) {
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var id = btn.getAttribute('data-id');
-        if (confirm('Delete this session?')) {
-          EchoscribeDB.delete(id);
-          renderSessionsList($('session-search').value);
-        }
+      btn.addEventListener('click', function () {
+        EchoscribeDB.delete(btn.getAttribute('data-id'));
+        renderSessionsList();
       });
     });
   }
 
-  $('session-search').addEventListener('input', function (e) {
-    renderSessionsList(e.target.value);
-  });
-
-  function loadSessionIntoAI(id) {
-    var session = EchoscribeDB.getById(id);
-    if (!session) return;
-    activeSessionId = session.id;
-    $('ai-active-title').textContent = 'Active Session: ' + session.title;
-    switchTab('ai');
-    showToast('Loaded into AI Tools');
-  }
-
-  function exportSessionPDF(id) {
-    try {
-      var session = EchoscribeDB.getById(id);
-      if (!session) return;
-      var pdfDataUri = EchoscribeExport.toPDF(session);
-      var a = document.createElement('a');
-      a.href = pdfDataUri;
-      a.download = session.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() + '.pdf';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      showToast('PDF downloaded successfully');
-    } catch (e) {
-      showError(e.message || 'PDF export failed');
-    }
-  }
-
-  // --- AI TOOLS VIEW LOGIC ---
-  var aiOutput = $('ai-output-area');
-
-  function setAiLoading(loading) {
-    aiOutput.innerHTML = loading ? '<div class="ai-loading">🤖 Gemini AI is thinking...</div>' : '';
-  }
-
-  function getActiveTranscriptText() {
-    if (!activeSessionId) {
-      // Use live session if available
-      var segs = EchoscribeSpeech.getSegments();
-      if (segs.length > 0) {
-        return segs.map(function (s) { return '[' + s.speaker + '] ' + s.text; }).join('\n');
-      }
-      throw new Error('Please record or select a saved session first.');
-    }
-    var session = EchoscribeDB.getById(activeSessionId);
-    if (!session || !session.transcript) throw new Error('Session not found.');
-    return session.transcript.map(function (s) { return '[' + s.speaker + '] ' + s.text; }).join('\n');
-  }
-
-  $('ai-btn-summary').addEventListener('click', async function () {
-    try {
-      setAiLoading(true);
-      var text = getActiveTranscriptText();
-      var res = await EchoscribeAI.summarize(text);
-      aiOutput.innerHTML = '<h3>Smart Summary</h3><div class="ai-markdown">' + escapeHtml(res).replace(/\n/g, '<br>') + '</div>';
-    } catch (e) {
-      aiOutput.innerHTML = '<div class="error-text">' + escapeHtml(e.message) + '</div>';
-    }
-  });
-
-  $('ai-btn-action-items').addEventListener('click', async function () {
-    try {
-      setAiLoading(true);
-      var text = getActiveTranscriptText();
-      var res = await EchoscribeAI.extractActionItems(text);
-      aiOutput.innerHTML = '<h3>Action Items</h3><div class="ai-markdown">' + escapeHtml(res).replace(/\n/g, '<br>') + '</div>';
-    } catch (e) {
-      aiOutput.innerHTML = '<div class="error-text">' + escapeHtml(e.message) + '</div>';
-    }
-  });
-
-  $('ai-btn-topics').addEventListener('click', async function () {
-    try {
-      setAiLoading(true);
-      var text = getActiveTranscriptText();
-      var res = await EchoscribeAI.extractTopics(text);
-      aiOutput.innerHTML = '<h3>Key Topics</h3><div class="ai-markdown">' + escapeHtml(res).replace(/\n/g, '<br>') + '</div>';
-    } catch (e) {
-      aiOutput.innerHTML = '<div class="error-text">' + escapeHtml(e.message) + '</div>';
-    }
-  });
-
-  $('ai-btn-translate').addEventListener('click', async function () {
-    try {
-      var lang = prompt('Enter target language (e.g., Spanish, Tamil, French, Hindi):', 'English');
-      if (!lang) return;
-      setAiLoading(true);
-      var text = getActiveTranscriptText();
-      var res = await EchoscribeAI.translate(text, lang);
-      aiOutput.innerHTML = '<h3>Translation (' + escapeHtml(lang) + ')</h3><div class="ai-markdown">' + escapeHtml(res).replace(/\n/g, '<br>') + '</div>';
-    } catch (e) {
-      aiOutput.innerHTML = '<div class="error-text">' + escapeHtml(e.message) + '</div>';
-    }
-  });
-
-  $('qa-submit').addEventListener('click', async function () {
-    var q = $('qa-input').value.trim();
-    if (!q) return;
-    try {
-      setAiLoading(true);
-      var text = getActiveTranscriptText();
-      var res = await EchoscribeAI.askQuestion(text, q);
-      aiOutput.innerHTML = '<h3>Q&A Result</h3><p><strong>Q:</strong> ' + escapeHtml(q) + '</p><div class="ai-markdown">' + escapeHtml(res).replace(/\n/g, '<br>') + '</div>';
-    } catch (e) {
-      aiOutput.innerHTML = '<div class="error-text">' + escapeHtml(e.message) + '</div>';
-    }
-  });
-
-  // --- SETTINGS VIEW LOGIC ---
+  $('session-search').addEventListener('input', function (e) { renderSessionsList(e.target.value); });
   $('settings-apikey').value = EchoscribeAI.getKey();
   $('save-apikey').addEventListener('click', function () {
     EchoscribeAI.setKey($('settings-apikey').value);
-    showToast('API Key saved');
+    alert('API Key saved');
   });
-
-  $('setting-autosave').checked = EchoscribeSettings.getVal('autosave');
-  $('setting-autosave').addEventListener('change', function (e) {
-    EchoscribeSettings.setVal('autosave', e.target.checked);
-  });
-
-  $('setting-diarization').checked = EchoscribeSettings.getVal('diarization');
-  $('setting-diarization').addEventListener('change', function (e) {
-    EchoscribeSettings.setVal('diarization', e.target.checked);
-  });
-
   $('btn-clear-all').addEventListener('click', function () {
-    if (confirm('Are you sure you want to delete ALL saved sessions?')) {
-      EchoscribeDB.clearAll();
-      showToast('All sessions cleared');
-      renderSessionsList();
-    }
+    if (confirm('Clear all?')) { EchoscribeDB.clearAll(); renderSessionsList(); }
   });
 
   function escapeHtml(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  // Initial load
   renderSessionsList();
 })();
