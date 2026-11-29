@@ -449,3 +449,67 @@ select {
 .tab-item.active { color: var(--accent); font-weight: 600; }
 .tab-icon { font-size: 18px; }
 .tab-label { font-size: 11px; }
+/* MachanTalk AI V2 Styles additions */
+.interpreter-langs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface);
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.lang-select-group {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.lang-select-group label {
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+.lang-select-group select {
+  padding: 6px;
+  font-size: 13px;
+}
+.lang-swap {
+  padding: 0 12px;
+  font-size: 20px;
+  color: var(--accent);
+  font-weight: bold;
+}
+
+.interpreter-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 3px var(--shadow);
+}
+.original-text {
+  font-size: 15px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+}
+.translated-text {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.lang-tag {
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--surface-variant);
+  color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-right: 6px;
+  text-transform: uppercase;
+}
+.lang-tag-target {
+  background: rgba(47, 91, 234, 0.15);
+  color: var(--accent);
+}
