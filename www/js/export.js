@@ -5,7 +5,7 @@
   function formatTranscriptText(transcriptSegments) {
     if (!Array.isArray(transcriptSegments)) return String(transcriptSegments || '');
     return transcriptSegments.map(function (seg) {
-      return '[' + (seg.speaker || 'Speaker 1') + '] ' + seg.text;
+      return (seg.speaker ? '[' + seg.speaker + '] ' : '') + seg.text;
     }).join('\n\n');
   }
 
@@ -16,7 +16,7 @@
       var seg = transcriptSegments[i];
       var start = formatTimeSrt(i * 4);
       var end = formatTimeSrt(i * 4 + 3);
-      srt += (i + 1) + '\n' + start + ' --> ' + end + '\n' + '[' + (seg.speaker || 'Speaker 1') + '] ' + seg.text + '\n\n';
+      srt += (i + 1) + '\n' + start + ' --> ' + end + '\n' + (seg.speaker ? '[' + seg.speaker + '] ' : '') + seg.text + '\n\n';
     }
     return srt;
   }

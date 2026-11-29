@@ -65,3 +65,5 @@ patch(speechJava, 'ret.put("echoSessionId", call.getInt("echoSessionId"));\n    
   match + '\n                    ret.put("echoSessionId", call.getInt("echoSessionId"));');
 patch(speechJava, 'previousPartialResults = new JSONArray();\n                        speechRecognizer.startListening', /speechRecognizer\.startListening\(intent\);/, match =>
   'previousPartialResults = new JSONArray();\n                        ' + match);
+patch('android/app/build.gradle', 'versionCode 2', /versionCode\s+1\b/, () => 'versionCode 2');
+patch('android/app/build.gradle', 'versionName "1.1"', /versionName\s+"1\.0"/, () => 'versionName "1.1"');

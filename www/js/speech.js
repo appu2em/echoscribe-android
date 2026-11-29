@@ -6,8 +6,6 @@
   var sequence = 0;
   var segments = [];
   var currentPartial = '';
-  var currentSpeaker = 'Speaker 1';
-  var lastSpeechTime = 0;
   var secondsElapsed = 0;
   var listeners = {};
   var queue = Promise.resolve();
@@ -56,19 +54,7 @@
       return;
     }
 
-    // Speaker Diarization heuristic: if silent for > 4 seconds, switch speaker
-    var now = Date.now();
-    if (lastSpeechTime && now - lastSpeechTime > 4000) {
-      currentSpeaker = currentSpeaker === 'Speaker 1' ? 'Speaker 2' : 'Speaker 1';
-    }
-    lastSpeechTime = now;
-
-    segments.push({
-      speaker: currentSpeaker,
-      text: cleaned,
-      timestamp: now
-    });
-    currentPartial = '';
+    segments.push({ text: cleaned, timestamp: Date.now() });
     emit("onSegment", segments);
   }
 
@@ -134,8 +120,6 @@
 
     clear: function () {
       segments = [];
-      lastSpeechTime = 0;
-      currentSpeaker = 'Speaker 1';
       currentPartial = '';
       secondsElapsed = 0;
       emit('onSegment', segments);

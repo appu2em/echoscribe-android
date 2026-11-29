@@ -13,11 +13,7 @@
   }
 
   function saveSessions(sessions) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
-    } catch (e) {
-      console.error('Failed to save sessions:', e);
-    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
   }
 
   var DB = {

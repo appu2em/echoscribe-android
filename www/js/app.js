@@ -2,6 +2,7 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var activeTab = "interpreter";
+  var toastTimer;
 
   // Tabs routing
   var tabButtons = document.querySelectorAll('.tab-item');
@@ -9,6 +10,7 @@
 
   function switchTab(targetTab) {
     if (targetTab !== activeTab) {
+      if (activeTab === "settings") interpreter.stop().catch(function () {});
       if (isInterpreterActive) stopInterpreter();
       else if (EchoscribeSpeech.isListening()) EchoscribeSpeech.stop().catch(showError);
       activeTab = targetTab;
@@ -190,27 +192,51 @@
     renderInterpreterTranscript();
   });
 
+  function notify(message) {
+    var toast = $('toast');
+    toast.textContent = message;
+    toast.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.style.display = 'none'; }, 2500);
+  }
+
+  async function copyText(text) {
+    try {
+      if (!text) return notify('No transcript to copy.');
+      if (window.Capacitor && window.Capacitor.isNativePlatform()) await interpreter.copy(text);
+      else await navigator.clipboard.writeText(text);
+      notify('Copied to clipboard.');
+    } catch (error) { showError(error); }
+  }
+
+  function saveSession(session) {
+    try {
+      if (!session.transcript.length) return notify('No transcript to save.');
+      var saved = EchoscribeDB.save(session);
+      $('session-search').value = '';
+      switchTab('sessions');
+      openSession(saved.id);
+      notify('Session saved.');
+    } catch (error) { showError(error); }
+  }
+
   $('interpreter-copy').addEventListener('click', function () {
-    var text = interpreterSegments.map(function (s) { return s.original + (s.translation ? '\n' + s.translation : ''); }).join('\n\n');
-    if (!text) return;
-    navigator.clipboard.writeText(text);
-    alert('Copied to clipboard');
+    copyText(interpreterSegments.map(function (s) {
+      return s.original + (s.translation ? '\n' + s.translation : '');
+    }).join('\n\n'));
   });
 
   $('interpreter-save').addEventListener('click', function () {
-    if (interpreterSegments.length === 0) return;
-    var session = {
-      title: 'Interpreter: ' + sourceLangSelect.value + ' → ' + targetLangSelect.value,
-      language: sourceLangSelect.value + ' to ' + targetLangSelect.value,
-      transcript: interpreterSegments.map(function (s) { return { speaker: s.sourceLang, text: s.original + (s.translation ? ' ➔ ' + s.translation : '') }; }),
-      duration: 60,
-      word_count: interpreterSegments.length * 10
-    };
-    EchoscribeDB.save(session);
-    alert('Session saved successfully!');
-    switchTab('sessions');
+    var transcript = interpreterSegments.map(function (s) {
+      return { speaker: s.sourceLang, text: s.original + (s.translation ? ' \u2192 ' + s.translation : '') };
+    });
+    saveSession({
+      title: 'Interpreter: ' + (transcript.length ? transcript[0].text.slice(0, 45) : ''),
+      language: 'English / Tamil',
+      transcript: transcript,
+      word_count: countWords(transcript)
+    });
   });
-
 
   // --- ORIGINAL RECORDER TAB LOGIC ---
   var recBtn = $('rec');
@@ -226,16 +252,14 @@
     }
 
     var html = '';
-    var totalWords = 0;
     segments.forEach(function (seg) {
-      totalWords += seg.text.split(/\s+/).filter(Boolean).length;
-      html += '<div class="transcript-segment"><span class="speaker-chip speaker-chip-1">' + seg.speaker + '</span> <span class="seg-text">' + escapeHtml(seg.text) + '</span></div>';
+      html += '<div class="transcript-segment">' + escapeHtml(seg.text) + '</div>';
     });
     if (partial) {
       html += '<div class="transcript-segment partial"><span class="speaker-chip speaker-chip-1">Live...</span> <span class="seg-text muted-text">' + escapeHtml(partial) + '</span></div>';
     }
     transcriptContainer.innerHTML = html;
-    wordCountEl.textContent = totalWords + ' words';
+    wordCountEl.textContent = countWords(segments) + ' words';
     transcriptContainer.scrollTop = transcriptContainer.scrollHeight;
   }
 
@@ -288,51 +312,114 @@
       language: $('lang').value,
       transcript: transcript,
       duration: EchoscribeSpeech.getDuration(),
-      word_count: transcript.reduce(function (count, segment) { return count + segment.text.split(/\s+/).length; }, 0)
+      word_count: countWords(transcript)
     };
+  }
+
+  function countWords(transcript) {
+    return transcript.reduce(function (count, segment) {
+      return count + segment.text.split(/\s+/).filter(Boolean).length;
+    }, 0);
+  }
+
+  async function shareSession(session) {
+    if (!session.transcript.length) return notify('No transcript to share.');
+    try {
+      await EchoscribeExport.shareOrDownload(session.title, EchoscribeExport.toPlainText(session));
+    } catch (error) { showError(error); }
   }
 
   $('clear').addEventListener('click', EchoscribeSpeech.clear);
   $('copy').addEventListener('click', function () {
     var session = recorderSession();
-    if (session.transcript.length) navigator.clipboard.writeText(EchoscribeExport.toPlainText(session)).catch(showError);
+    copyText(session.transcript.length ? EchoscribeExport.toPlainText(session) : '');
   });
-  $('share').addEventListener('click', function () {
-    var session = recorderSession();
-    if (session.transcript.length) EchoscribeExport.shareOrDownload(session.title, EchoscribeExport.toPlainText(session)).catch(showError);
-  });
-  $('save-session').addEventListener('click', function () {
-    var session = recorderSession();
-    if (!session.transcript.length) return;
-    EchoscribeDB.save(session);
-    switchTab('sessions');
-  });
+  $('share').addEventListener('click', function () { shareSession(recorderSession()); });
+  $('save-session').addEventListener('click', function () { saveSession(recorderSession()); });
 
-  // --- SESSIONS & SETTINGS ---
-  function renderSessionsList(filter) {
-    var listEl = $('sessions-list');
+  function openSession(id) {
+    var session = EchoscribeDB.getById(id);
+    if (!session) return;
+    var detail = $('session-detail');
+    $('sessions-list').hidden = $('session-search').hidden = true;
+    detail.hidden = false;
+    detail.innerHTML = '<button class="btn-secondary" data-action="back">Back to sessions</button><h3>' +
+      escapeHtml(session.title) + '</h3><p class="muted">' + escapeHtml(session.language) +
+      '</p><div class="quick-action-bar"><button class="btn-secondary" data-action="copy">Copy</button>' +
+      '<button class="btn-secondary" data-action="share">Share</button></div>' +
+      session.transcript.map(function (line) { return '<p>' + escapeHtml(line.text) + '</p>'; }).join('');
+    detail.querySelector('[data-action="back"]').onclick = renderSessionsList;
+    detail.querySelector('[data-action="copy"]').onclick = function () {
+      copyText(EchoscribeExport.toPlainText(session));
+    };
+    detail.querySelector('[data-action="share"]').onclick = function () { shareSession(session); };
+  }
+
+  function renderSessionsList() {
+    var list = $('sessions-list');
+    $('session-detail').hidden = true;
+    list.hidden = $('session-search').hidden = false;
+    var query = $('session-search').value.trim().toLowerCase();
     var sessions = EchoscribeDB.getAll();
-    if (sessions.length === 0) {
-      listEl.innerHTML = '<div class="empty-sessions">No saved sessions yet.</div>';
+    var matches = sessions.filter(function (session) {
+      return !query || [session.title, session.language].concat(session.transcript.map(function (line) {
+        return line.text;
+      })).some(function (text) { return String(text || '').toLowerCase().includes(query); });
+    });
+    list.replaceChildren();
+    if (!matches.length) {
+      list.innerHTML = '<div class="empty-sessions">' +
+        (sessions.length ? 'No matching sessions.' : 'No saved sessions yet.') + '</div>';
       return;
     }
-    var html = '';
-    sessions.forEach(function (s) {
-      html += '<div class="session-card"><div><h3>' + escapeHtml(s.title) + '</h3><p class="muted">' + new Date(s.created_at).toLocaleString() + '</p></div>' +
-        '<button class="btn-icon btn-delete-session" data-id="' + s.id + '">🗑️</button></div>';
-    });
-    listEl.innerHTML = html;
-    listEl.querySelectorAll('.btn-delete-session').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        EchoscribeDB.delete(btn.getAttribute('data-id'));
-        renderSessionsList();
-      });
+    matches.forEach(function (session) {
+      var card = document.createElement('div');
+      card.className = 'session-card';
+      card.innerHTML = '<div class="session-info"><h3>' + escapeHtml(session.title) +
+        '</h3><p class="muted">' + new Date(session.created_at).toLocaleString() +
+        '</p></div><div class="session-actions"><button class="btn-secondary">Open</button>' +
+        '<button class="btn-secondary">Delete</button></div>';
+      var buttons = card.querySelectorAll('button');
+      buttons[0].onclick = function () { openSession(session.id); };
+      buttons[1].onclick = function () {
+        if (!confirm('Delete this saved session?')) return;
+        try { EchoscribeDB.delete(session.id); renderSessionsList(); }
+        catch (error) { showError(error); }
+      };
+      list.append(card);
     });
   }
 
-  $('session-search').addEventListener('input', function (e) { renderSessionsList(e.target.value); });
+  $('session-search').addEventListener('input', renderSessionsList);
+  $('setting-tts').checked = EchoscribeSettings.getVal('autoSpeak');
+  $('setting-tts').addEventListener('change', function (event) {
+    try { EchoscribeSettings.setVal('autoSpeak', event.target.checked); notify('Voice preference saved.'); }
+    catch (error) { showError(error); }
+  });
+  async function testVoice(language, text) {
+    var voiceStatus = $('voice-status');
+    var buttons = [$('test-voice-en'), $('test-voice-ta')];
+    buttons.forEach(function (button) { button.disabled = true; });
+    voiceStatus.textContent = 'Playing Android voice...';
+    try {
+      await withTimeout(interpreter.speak(text, language), 15000, 'Android voice test timed out.');
+      voiceStatus.textContent = 'Voice playback completed.';
+    } catch (error) {
+      interpreter.stop().catch(function () {});
+      voiceStatus.textContent = error.message;
+    } finally {
+      buttons.forEach(function (button) { button.disabled = false; });
+    }
+  }
+  $('test-voice-en').onclick = function () { testVoice('en-IN', 'Hello. This is the English voice.'); };
+  $('test-voice-ta').onclick = function () {
+    testVoice('ta-IN', '\u0BB5\u0BA3\u0B95\u0BCD\u0B95\u0BAE\u0BCD.');
+  };
   $('btn-clear-all').addEventListener('click', function () {
-    if (confirm('Clear all?')) { EchoscribeDB.clearAll(); renderSessionsList(); }
+    if (!EchoscribeDB.getAll().length) return notify('No saved sessions to clear.');
+    if (!confirm('Delete all saved sessions from this device?')) return;
+    try { EchoscribeDB.clearAll(); renderSessionsList(); notify('Saved sessions cleared.'); }
+    catch (error) { showError(error); }
   });
 
   function escapeHtml(str) {

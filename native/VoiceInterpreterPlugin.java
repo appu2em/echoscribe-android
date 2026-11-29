@@ -1,5 +1,7 @@
 package app.echoscribe.offline;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -39,6 +41,18 @@ public class VoiceInterpreterPlugin extends Plugin {
     private Translator translator(String from, String to) {
         return Translation.getClient(new TranslatorOptions.Builder()
             .setSourceLanguage(from).setTargetLanguage(to).build());
+    }
+
+    @PluginMethod public void copy(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            ClipboardManager clipboard = getContext().getSystemService(ClipboardManager.class);
+            if (clipboard == null) {
+                call.reject("Android clipboard unavailable.");
+                return;
+            }
+            clipboard.setPrimaryClip(ClipData.newPlainText("EchoScribe transcript", call.getString("text", "")));
+            call.resolve();
+        });
     }
 
     @PluginMethod public void prepare(PluginCall call) {

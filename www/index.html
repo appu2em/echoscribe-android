@@ -103,6 +103,7 @@
           <input type="text" id="session-search" placeholder="Search sessions...">
         </div>
       </div>
+      <article id="session-detail" hidden></article>
       <div id="sessions-list" class="sessions-list">
         <div class="empty-sessions">No saved sessions yet.</div>
       </div>
@@ -114,10 +115,15 @@
         <h2>Settings & Configuration</h2>
         <div class="setting-group toggle-row">
           <div>
-            <label>Auto Text-to-Speech (TTS)</label>
+            <label for="setting-tts">Auto Text-to-Speech (TTS)</label>
             <p class="muted">Automatically speak translation aloud</p>
           </div>
           <input type="checkbox" id="setting-tts" checked>
+        </div>
+        <div class="setting-group">
+          <p id="voice-status" role="status">Test the installed Android voices.</p>
+          <button id="test-voice-en" class="btn-secondary">Test English voice</button>
+          <button id="test-voice-ta" class="btn-secondary">Test Tamil voice</button>
         </div>
         <div class="setting-group danger-zone">
           <h3>Data Management</h3>
