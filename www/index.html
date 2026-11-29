@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Echoscribe</title>
+<style>
+  :root { --bg:#fff; --panel:#f6f7f9; --text:#14161a; --muted:#6b7280; --line:#e3e6ea; --accent:#2f5bea; --danger:#b42318; --danger-bg:#fef3f2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e1013; --panel:#171a1f; --text:#eceef2; --muted:#9aa1ad; --line:#272b33; --accent:#7b9bff; --danger:#fda29b; --danger-bg:#2a1512; } }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,Roboto,sans-serif; }
+  body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); display:flex; flex-direction:column; }
+  header { padding:14px 16px 6px; } h1 { font-size:20px; margin:0; } .muted { color:var(--muted); font-size:14px; }
+  .bar { display:flex; gap:10px; padding:8px 16px; align-items:center; flex-wrap:wrap; }
+  select, button { font:inherit; padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+  button:disabled { opacity:.5; }
+  #rec { flex:1; min-width:150px; font-weight:600; background:var(--accent); border-color:var(--accent); color:#fff; }
+  #rec.live { background:var(--danger); border-color:var(--danger); }
+  #box { flex:1; margin:8px 16px; border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:14px; overflow:auto; white-space:pre-wrap; }
+  #partial { color:var(--muted); font-style:italic; }
+  #err { display:none; margin:8px 16px 0; padding:10px 14px; border-radius:10px; background:var(--danger-bg); color:var(--danger); border:1px solid var(--danger); }
+  footer { padding:8px 16px 14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Echoscribe</h1>
+  <div class="muted">Speech to text using your phone’s built-in recognizer. No account or key needed.</div>
+</header>
+<div id="err" role="alert"></div>
+<div class="bar">
+  <select id="lang" aria-label="Language">
+    <option value="ta-IN">தமிழ் (Tamil)</option>
+    <option value="en-IN">English (India)</option>
+    <option value="en-US">English (US)</option>
+    <option value="hi-IN">हिन्दी (Hindi)</option>
+    <option value="ml-IN">മലയാളം (Malayalam)</option>
+    <option value="te-IN">తెలుగు (Telugu)</option>
+    <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
+  </select>
+  <button id="rec">Start</button>
+</div>
+<div id="box" aria-live="polite"><span id="final"></span><span id="partial"></span></div>
+<footer>
+  <button id="copy">Copy</button>
+  <button id="share">Share / Save</button>
+  <button id="clear">Clear</button>
+  <span id="note" class="muted" role="status"></span>
+</footer>
+<script>
+(function () {
+  var SR = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SpeechRecognition;
+  var Share = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;
+  var $ = function (id) { return document.getElementById(id); };
+  var rec = $('rec'), finalEl = $('final'), partialEl = $('partial'), errEl = $('err'), noteEl = $('note'), lang = $('lang');
+
+  var listening = false;   // user wants to be recording
+  var busy = false;        // a start() call is in flight
+  var finalText = '';
+  var lastPartial = '';
+  var failures = 0;
+
+  var MESSAGES = {
+    denied: 'Microphone permission was denied. Open Settings → Apps → Echoscribe → Permissions and allow Microphone.',
+    unavailable: 'Speech recognition is not available on this phone. Install or enable “Speech Recognition & Synthesis” by Google, then try again.',
+    generic: 'Something went wrong with speech recognition. Please try again.'
+  };
+
+  function showError(msg) { errEl.textContent = msg; errEl.style.display = 'block'; }
+  function clearError() { errEl.style.display = 'none'; }
+  function note(msg) { noteEl.textContent = msg; setTimeout(function () { if (noteEl.textContent === msg) noteEl.textContent = ''; }, 2500); }
+  function render() { finalEl.textContent = finalText; partialEl.textContent = lastPartial; }
+  function setUi() { rec.textContent = listening ? 'Stop' : 'Start'; rec.className = listening ? 'live' : ''; rec.id = 'rec'; }
+
+  function commitPartial() {
+    if (lastPartial) { finalText += (finalText && !/\s$/.test(finalText) ? ' ' : '') + lastPartial; lastPartial = ''; render(); }
+  }
+
+  async function ensurePermission() {
+    var p = await SR.checkPermissions();
+    if (p.speechRecognition === 'granted') return true;
+    p = await SR.requestPermissions();
+    return p.speechRecognition === 'granted';
+  }
+
+  // Android ends a session after a pause in speech; restart while the user still wants to record.
+  async function startSession() {
+    if (!listening || busy) return;
+    busy = true;
+    try {
+      await SR.start({ language: lang.value, maxResults: 1, partialResults: true, popup: false });
+      failures = 0;
+    } catch (e) {
+      commitPartial();
+      failures += 1;
+      var m = String((e && e.message) || e || '').toLowerCase();
+      if (failures >= 3 || m.indexOf('permission') >= 0) {
+        listening = false; setUi();
+        showError(m.indexOf('permission') >= 0 ? MESSAGES.denied : MESSAGES.generic);
+      } else {
+        setTimeout(startSession, 400);
+      }
+    } finally { busy = false; }
+  }
+
+  async function begin() {
+    clearError();
+    if (!SR) { showError('This build can only run inside the Android app.'); return; }
+    try {
+      var av = await SR.available();
+      if (!av.available) { showError(MESSAGES.unavailable); return; }
+      if (!(await ensurePermission())) { showError(MESSAGES.denied); return; }
+    } catch (e) { showError(MESSAGES.generic); return; }
+    listening = true; failures = 0; setUi();
+    startSession();
+  }
+
+  async function end() {
+    listening = false; setUi();
+    try { await SR.stop(); } catch (e) { /* already stopped */ }
+    commitPartial();
+  }
+
+  rec.addEventListener('click', function () { (listening ? end : begin)(); });
+  lang.addEventListener('change', async function () { if (listening) { await end(); begin(); } });
+
+  if (SR) {
+    SR.addListener('partialResults', function (d) {
+      var t = d && d.matches && d.matches[0] ? d.matches[0] : '';
+      if (t) { lastPartial = t; render(); }
+    });
+    SR.addListener('listeningState', function (d) {
+      if (d && d.status === 'stopped') {
+        commitPartial();
+        if (listening) setTimeout(startSession, 250);
+      }
+    });
+  }
+
+  function fullText() { return (finalText + (lastPartial ? ' ' + lastPartial : '')).trim(); }
+
+  $('copy').addEventListener('click', async function () {
+    var t = fullText(); if (!t) return;
+    try { await navigator.clipboard.writeText(t); note('Copied'); } catch (e) { note('Copy not available'); }
+  });
+  $('share').addEventListener('click', async function () {
+    var t = fullText(); if (!t) return;
+    try { if (Share) await Share.share({ title: 'Transcript', text: t, dialogTitle: 'Save or share transcript' }); else note('Share not available'); }
+    catch (e) { /* user closed the sheet */ }
+  });
+  $('clear').addEventListener('click', function () { if (listening) return; finalText = ''; lastPartial = ''; render(); clearError(); });
+
+  setUi();
+})();
+</script>
+</body>
+</html>
